@@ -1,0 +1,71 @@
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.delete-modal {
+  background-color: white;
+  border-radius: 14px;
+  padding: 24px 28px;
+  width: 420px;
+  max-width: 90vw;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+}
+
+.delete-modal-title {
+  font-size: 18px;
+  font-weight: bold;
+  color: rgb(20, 20, 20);
+  margin-bottom: 10px;
+}
+
+.delete-modal-text {
+  font-size: 14px;
+  color: rgb(55, 55, 55);
+  line-height: 1.5;
+  margin-bottom: 22px;
+  word-break: break-word;
+}
+
+.delete-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.modal-btn-no {
+  background-color: rgb(240, 240, 240);
+  color: rgb(30, 30, 30);
+  border: none;
+  border-radius: 8px;
+  padding: 9px 18px;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.modal-btn-no:hover {
+  background-color: rgb(225, 225, 225);
+}
+
+.modal-btn-yes {
+  background-color: rgb(220, 53, 69);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 9px 18px;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.modal-btn-yes:hover {
+  background-color: rgb(195, 40, 55);
+}

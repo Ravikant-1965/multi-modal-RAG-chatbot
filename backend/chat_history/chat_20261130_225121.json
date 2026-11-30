@@ -1,0 +1,14 @@
+{
+  "title": "What are the things you can do for me ?",
+  "updated": "2026-11-30 22:51:21",
+  "messages": [
+    {
+      "role": "user",
+      "content": "What are the things you can do for me ?"
+    },
+    {
+      "role": "assistant",
+      "content": "I’m here to help with a wide range of everyday tasks and more‑specialized queries. Below is a quick overview of what I can do for you:\n\n### 1. Information & Research\n- **General knowledge** – Explain concepts, historical events, scientific principles, etc.\n- **Current data** – Retrieve the exact date and time, or the latest weather for any city.\n- **Campus‑specific info** – Search the official GGSIPU (USAR) knowledge base for circulars, course codes, syllabi, attendance policies, exam schedules, IT guidelines, and other regulations.\n\n### 2. Writing & Editing\n- Draft essays, reports, emails, letters, or social media posts.\n- Proofread and improve grammar, style, tone, and clarity.\n- Generate creative pieces such as stories, poems, or dialogue.\n\n### 3. Academic Support\n- Summarize articles, textbooks, or lecture notes.\n- Explain difficult concepts step‑by‑step.\n- Solve math problems, create practice questions, or check solutions.\n\n### 4. Technical Help\n- Write, debug, or explain code in many programming languages.\n- Provide algorithmic ideas, pseudocode, or simple scripts.\n- Offer guidance on software usage, data analysis, or basic troubleshooting.\n\n### 5. Planning & Organization\n- Build to‑do lists, schedules, or project timelines.\n- Suggest productivity techniques and tools.\n- Help with budgeting, travel itineraries, or event planning.\n\n### 6. Personal Assistance\n- Recommend books, movies, music, or restaurants.\n- Offer language translations and cultural tips.\n- Give basic health & wellness advice (always double‑check with a professional for medical matters).\n\n### 7. Conversational Companion\n- Chat about hobbies, current events, or philosophical questions.\n- Play word games, trivia, or simple puzzles.\n\n---\n\n#### How I Work\n- **Speed & accuracy**: I pull in real‑time data (like weather or time) when needed, and I can reference official campus documents for precise policies.\n- **Privacy‑first**: I never store personal details beyond the current session.\n- **Humility**: If I’m unsure about something, I’ll let you know and suggest where to look for a definitive answer.\n\nFeel free to ask about anything on this list—or something else entirely! I’ll do my best to assist you."
+    }
+  ]
+}

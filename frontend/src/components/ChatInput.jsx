@@ -4,9 +4,8 @@ import { useState } from 'react'
 
 import './ChatInput.css'
 
-export function ChatInput({ chatMessages, setChatMessages }){
+export function ChatInput({ setChatMessages, isLoading, setIsLoading, onMessageComplete }){
     const [inputText, setInputText] = useState('');
-    const [isLoading, setIsLoading] = useState(false);
     
     // function saveInputText(event){
     // 	setInputText(event.target.value)
@@ -130,6 +129,9 @@ export function ChatInput({ chatMessages, setChatMessages }){
         );
       } finally {
         setIsLoading(false);
+        if (onMessageComplete) {
+          onMessageComplete();
+        }
       }
     }
 

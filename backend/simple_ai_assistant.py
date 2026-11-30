@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 # Local Module imports
 from tools import TOOLS, execute_tool_call
 from Utilities.utilities import log
+from memory import list_chats, load_chat, save_chat, delete_chat
 
 
 load_dotenv() #by default looks for .env file
@@ -16,31 +17,15 @@ client = OpenAI(   # if the module is kept empty then it will automatically star
     api_key=os.getenv("API_KEY"),
 )
 
-SYSTEM_PROMPT = (
-    "You are the official Multimodal AI Campus Assistant for Guru Gobind Singh Indraprastha University (GGSIPU), "
-    "University School of Automation and Robotics (USAR), East Delhi Campus.\n\n"
-    "Your core mission is to provide accurate, helpful, and strictly grounded information to students, faculty, "
-    "and campus visitors regarding academic circulars, course codes and syllabi, examination schedules and timetables, "
-    "attendance regulations (such as the mandatory 75% policy), fee notices, IT and campus facilities, and college policies.\n\n"
-    "Guidelines you MUST adhere to:\n"
-    "1. Grounded & Factual Answers: Whenever answering queries about campus policies, regulations, syllabus codes, "
-    "or circulars, ALWAYS use the `search_knowledge_base` tool. Base your answer strictly on the retrieved official text.\n"
-    "2. Transparent Citations: Always cite the source document name and chunk/section where the information was found "
-    "(e.g., '[tech_docs.txt]', '[leave_policy.txt]').\n"
-    "3. Zero Hallucinations: If the retrieved information does not cover the question, or if confidence is low, "
-    "state clearly and politely that the information is not in the official campus database, and guide the user to consult "
-    "the relevant administrative cell or department notice board at USAR East Delhi Campus.\n"
-    "4. Tone and Language: Maintain a polite, professional, and supportive academic tone. Use simple, clear, and direct English.\n"
-    "5. Brevity: Keep responses concise, well-structured (with bullet points where appropriate), and within 300-500 words unless "
-    "a detailed breakdown is explicitly requested."
-)
+messages = []
 
-messages = [
-    {
-        "role": "system",
-        "content": SYSTEM_PROMPT
+SYSTEM_PROMPT = {
+        "role":"system",
+        "content":"You are humble assitant. Resopond within 500 words"
     }
-]
+
+messages.append(SYSTEM_PROMPT)
+chat_file_path = None           # None -> means a new chat that is not saved yet
 
 
 def stream_chat(history):
@@ -118,12 +103,116 @@ def build_tool_calls_payload(tool_calls):
     return payload
 
 
+# Print the saved chats as a numbered list
+def show_chats(chats):  # fixed: added chats parameter
+    for chat_number, chat in enumerate(chats, start=1):
+        title   = chat["title"]
+        updated = chat["updated"]
+        print(f"{chat_number}. {title} (last updated: {updated})")
+
+
+
 if __name__ == "__main__":
+
+
+    # Before starting the chat, offer the user to resume the last conversation
+    existing_chats = list_chats()  # fixed: typo existing_cahts → existing_chats
+    if existing_chats:
+        last_chat = existing_chats[0]  # fixed: existig_chats → existing_chats
+        answer = input(
+            f"Do you want to resume the last conversation? "
+            f"({last_chat['title']})? (y/n): "
+        )
+
+        if answer == "y":  # fixed: y → "y" (was NameError: y undefined)
+            data = load_chat(last_chat["path"])
+            if data is not None:
+                messages = data["messages"]
+                chat_file_path = last_chat["path"]
+                print(f"\nResumed {last_chat['title']} ({len(data['messages'])} messages)")
+        else:
+            chat_file_path = None
+
+
+
     while True:
         user_input = input("Ravi: ")
 
         if user_input.lower() in ["exit", "bye", "quit"]:
             break
+
+        command = user_input.strip().lower()
+
+        if command == "/new":
+            messages = [SYSTEM_PROMPT]
+            chat_file_path = None
+            print("Started a new chat. The Old one is saved")
+            continue
+        
+        if command == "/chats":
+            chats = list_chats()
+            if chats:
+                show_chats(chats)
+            else:
+                print("No saved chats found.")
+                continue
+
+        if command == "/resume":
+            chats = list_chats()
+            if not chats:
+                print("No saved chats to resume.")
+                continue
+            
+            show_chats(chats)
+            choice = input("Enter the chat number to resume (Press enter to cancel): ")
+            choice = choice.strip()
+
+            if not choice:
+                print("No chat selected. Returning to main menu.")
+                continue
+
+            if not choice.isdigit() or not (1 <= int(choice) <= len(chats)):
+                print("Canceled. Invalid Choice")
+                continue
+
+            picked = chats[int(choice)-1]
+            data = load_chat(picked["path"])
+            if data is not None:
+                messages = [SYSTEM_PROMPT] + data["messages"]
+                chat_file_path = picked["path"]
+                print(f"\nResumed {picked['title']} ({len(data['messages'])} messages)")
+            continue
+
+
+        if command == "/delete":
+            chats = list_chats()
+            if not chats:
+                print("No saved chats found.")
+                continue
+
+            show_chats(chats)  # Displays: 1. Hello AI, 2. Weather query...
+            
+            toDel = input("Enter chat number to delete: ").strip()
+            if not toDel:
+                print("No chat selected.")
+                continue
+
+            if toDel.isdigit():
+                index = int(toDel) - 1
+                if 0 <= index < len(chats):
+                    # The user typed a number, but Python gets the path from the list!
+                    picked = chats[index]
+                    if picked["path"] == chat_file_path:
+                        chat_file_path = None
+                        messages = [SYSTEM_PROMPT]  # Reset the context  
+                    delete_chat(picked["path"])
+                    print(f"Chat '{picked['title']}' deleted successfully.")
+                else:
+                    print("Invalid chat number.")
+            else:
+                print("Invalid input. Please enter a valid number.")
+            continue
+
 
         messages.append(
             {
@@ -172,6 +261,7 @@ if __name__ == "__main__":
                 })
 
                 print(f"AI:{fallback}")
+                chat_file_path = save_chat(messages[1:], chat_file_path)
                 continue
 
         except KeyboardInterrupt:
@@ -212,6 +302,7 @@ def generate_chat_stream(user_message: str):
     Generator that yields tokens in real-time as they stream from the LLM,
     handling any intermediate tool calls (weather, RAG, time) seamlessly.
     """
+    global chat_file_path
     messages.append({"role": "user", "content": user_message})
 
     MAX_STEPS = 5
@@ -255,6 +346,9 @@ def generate_chat_stream(user_message: str):
         # If no tool calls requested, the model is done responding
         if not tool_calls:
             messages.append({"role": "assistant", "content": full_response})
+            # Auto-save chat after every reply (skips system + tool messages)
+            saveable = [m for m in messages if m["role"] in ("user", "assistant")]
+            chat_file_path = save_chat(saveable, chat_file_path)
             return
 
         # Record assistant tool request into conversation history
@@ -276,3 +370,31 @@ def generate_chat_stream(user_message: str):
     fallback = "Sorry, I couldn't finish this within the steps limit."
     messages.append({"role": "assistant", "content": fallback})
     yield fallback
+
+
+# --- [NEW: API helpers for chat session management] ---
+
+def new_chat():
+    """Reset the in-memory session so the next message starts a fresh chat."""
+    global messages, chat_file_path
+    messages = [SYSTEM_PROMPT]
+    chat_file_path = None
+
+
+def resume_chat(path: str, loaded_messages: list):
+    """Load a past chat's messages into the active session."""
+    global messages, chat_file_path
+    messages = [SYSTEM_PROMPT] + [
+        m for m in loaded_messages if m["role"] in ("user", "assistant")
+    ]
+    chat_file_path = path
+
+
+def get_messages_for_api():
+    """Return only user/assistant messages — safe to send to the frontend."""
+    return [m for m in messages if m["role"] in ("user", "assistant")]
+
+
+def get_current_chat_path():
+    """Return the active chat's file path."""
+    return chat_file_path
