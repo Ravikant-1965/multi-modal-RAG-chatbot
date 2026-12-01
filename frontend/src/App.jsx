@@ -5,8 +5,7 @@ import { ChatInput } from './components/ChatInput'
 import ChatMessages from './components/ChatMessages'
 import { ChatSidebar } from './components/ChatSidebar'
 import { DeleteChatModal } from './components/DeleteChatModal'
-
-const API_BASE = 'http://localhost:8000'
+import { API_BASE } from './config'
 
 function mapApiMessages(apiMessages) {
   return (apiMessages || []).map((msg) => ({

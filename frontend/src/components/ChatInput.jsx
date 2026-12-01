@@ -2,6 +2,7 @@ import { useState } from 'react'
 // --- [PREVIOUS: supersimpledev mock package] ---
 // import { Chatbot } from 'supersimpledev'  // manual package by supersimple deb, for the Chatbot API
 
+import { API_BASE } from '../config'
 import './ChatInput.css'
 
 export function ChatInput({ setChatMessages, isLoading, setIsLoading, onMessageComplete }){
@@ -86,7 +87,7 @@ export function ChatInput({ setChatMessages, isLoading, setIsLoading, onMessageC
 
       // 2. Stream tokens from FastAPI backend as they are generated
       try {
-        const res = await fetch('http://localhost:8000/api/chat', {
+        const res = await fetch(`${API_BASE}/api/chat`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json'

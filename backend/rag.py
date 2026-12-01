@@ -1,25 +1,14 @@
 import json
 import os
 
-# import numpy
-# from openai import OpenAI  # <-- [PREVIOUS]: Used OpenAI client to request embeddings from Ollama / remote API
-from sentence_transformers import SentenceTransformer  # <-- [NEW]: Loads and runs embedding model directly in Python
+import requests
+from openai import OpenAI
 from dotenv import load_dotenv
 import chromadb
 
 load_dotenv() #by default looks for .env file
 
-# --- [PREVIOUS]: Client setup for Ollama embeddings ---
-# client = OpenAI(
-#     base_url=os.getenv("BASE_URL"),
-#     api_key=os.getenv("API_KEY")
-# )
-# EMBED_MODEL       = os.getenv("EMBED_MODEL")
-
-# --- [NEW]: Initialize SentenceTransformer model directly in-memory ---
 EMBED_MODEL_NAME  = os.getenv("EMBED_MODEL", "nomic-ai/nomic-embed-text-v1.5")
-embedding_model   = SentenceTransformer(EMBED_MODEL_NAME, trust_remote_code=True)
-
 KB_FOLDER         = os.getenv("KB_FOLDER")
 VECTOR_STORE_FILE = os.getenv("VECTOR_STORE_FILE")
 
@@ -34,20 +23,94 @@ collection = chroma_client.get_or_create_collection(
 )
 
 
+def _resolve_embed_provider():
+    explicit = os.getenv("EMBED_PROVIDER", "").strip().lower()
+    if explicit:
+        return explicit
+    if os.getenv("HF_TOKEN"):
+        return "huggingface"
+    if os.getenv("GEMINI_API_KEY"):
+        return "gemini"
+    if os.getenv("EMBED_API_KEY"):
+        return "openai"
+    return None
 
 
-# --- [PREVIOUS]: Calling embeddings via OpenAI API protocol ---
-# def get_embedding(text):
-#     response = client.embeddings.create(
-#         model=EMBED_MODEL,
-#         input=text
-#     )
-#     return response.data[0].embedding
+def _embed_huggingface(text):
+    token = os.getenv("HF_TOKEN")
+    if not token:
+        raise RuntimeError("HF_TOKEN is not set for Hugging Face embeddings.")
 
-# --- [NEW]: Computing embeddings locally via sentence-transformers ---
-# Get the embedding of a text from Embedding model
+    url = f"https://router.huggingface.co/hf-inference/models/{EMBED_MODEL_NAME}/pipeline/feature-extraction"
+    response = requests.post(
+        url,
+        headers={"Authorization": f"Bearer {token}"},
+        json={"inputs": text, "options": {"wait_for_model": True}},
+        timeout=30,
+    )
+    response.raise_for_status()
+    data = response.json()
+
+    # Handle both 1D sentence vector and 2D token-level embeddings
+    if data and isinstance(data[0], list):
+        return [sum(col) / len(data) for col in zip(*data)]
+    return data
+
+
+def _embed_gemini(text):
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not set for Gemini embeddings.")
+
+    model = EMBED_MODEL_NAME
+    if not model or model.startswith("nomic-ai/"):
+        model = "gemini-embedding-001"
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:embedContent"
+    response = requests.post(
+        url,
+        params={"key": api_key},
+        json={"content": {"parts": [{"text": text}]}},
+        timeout=30,
+    )
+    response.raise_for_status()
+    return response.json()["embedding"]["values"]
+
+
+def _embed_openai(text):
+    api_key = os.getenv("EMBED_API_KEY")
+    if not api_key:
+        raise RuntimeError("EMBED_API_KEY is not set for OpenAI-compatible embeddings.")
+
+    model = EMBED_MODEL_NAME
+    if not model or model.startswith("nomic-ai/"):
+        model = "text-embedding-3-small"
+
+    embed_client = OpenAI(
+        base_url=os.getenv("EMBED_BASE_URL") or None,
+        api_key=api_key,
+    )
+    response = embed_client.embeddings.create(model=model, input=text)
+    return response.data[0].embedding
+
+
+_EMBED_PROVIDERS = {
+    "huggingface": _embed_huggingface,
+    "hf": _embed_huggingface,
+    "gemini": _embed_gemini,
+    "openai": _embed_openai,
+}
+
+
 def get_embedding(text):
-    return embedding_model.encode(text).tolist()
+    """Fetch a text embedding from the configured hosted embedding API."""
+    provider = _resolve_embed_provider()
+    embed_fn = _EMBED_PROVIDERS.get(provider)
+    if not embed_fn:
+        raise RuntimeError(
+            "No hosted embedding API configured. Set HF_TOKEN, GEMINI_API_KEY, or EMBED_API_KEY."
+        )
+    return embed_fn(text)
 
 # ---[Previous]--- Before integrating ChromaDB
 #Get the cosine similarity between two vectors
@@ -114,14 +177,23 @@ def create_chunks():
     return chunks
 
 
+def _reset_collection():
+    """Recreate the ChromaDB collection so new embedding dimensions take effect."""
+    global collection
+    chroma_client.delete_collection(name="knowledge_base")
+    collection = chroma_client.get_or_create_collection(
+        name="knowledge_base",
+        metadata={"hnsw:space": "cosine"}
+    )
+    return collection
+
+
 def index_documents(force_reindex=False):
     # Re-index if requested or if ChromaDB is currently empty
     if force_reindex or collection.count() == 0:
-        if force_reindex and collection.count() > 0:
-            existing_ids = collection.get().get("ids", [])
-            if existing_ids:
-                collection.delete(ids=existing_ids)
-                print(f"ChromaDB: Cleared {len(existing_ids)} old chunks.")
+        if force_reindex:
+            _reset_collection()
+            print("ChromaDB: Reset collection for re-indexing.")
 
         chunks = create_chunks()  # Uses your existing chunking logic
         
@@ -142,12 +214,24 @@ def index_documents(force_reindex=False):
                 "chunk_id": chunk["chunk_id"]
             })
 
-        collection.upsert(
-            ids=ids,
-            documents=documents,
-            embeddings=embeddings,
-            metadatas=metadatas
-        )
+        try:
+            collection.upsert(
+                ids=ids,
+                documents=documents,
+                embeddings=embeddings,
+                metadatas=metadatas
+            )
+        except Exception as e:
+            if "dimension" not in str(e).lower():
+                raise
+            # Recreate collection if an older embedding dimension was persisted on disk
+            _reset_collection()
+            collection.upsert(
+                ids=ids,
+                documents=documents,
+                embeddings=embeddings,
+                metadatas=metadatas
+            )
         print(f"ChromaDB: Indexed {len(ids)} chunks into persistent storage.")
     else:
         print(f"ChromaDB: Loaded {collection.count()} existing chunks from disk.")
@@ -192,14 +276,6 @@ def search(query, top_k=3):
     query_results = collection.query(
         query_embeddings=[query_vector],
         n_results=actual_k
-    )
-
-    # --- [PREVIOUS]: Calling embeddings via OpenAI API protocol ---
-    query_vector = get_embedding(query)
-
-    query_results = collection.query(
-        query_embeddings=[query_vector],
-        n_results=top_k
     )
 
     # Transform ChromaDB's output back to the format tools.py expects:

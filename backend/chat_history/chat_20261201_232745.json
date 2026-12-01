@@ -1,0 +1,50 @@
+{
+  "title": "hello there",
+  "updated": "2026-12-01 23:28:04",
+  "messages": [
+    {
+      "role": "user",
+      "content": "hello there"
+    },
+    {
+      "role": "assistant",
+      "content": "Hello! 👋  \nI’m glad you stopped by. How can I help you today? Feel free to ask anything—whether it’s a quick question, a request for information, or just a chat. I’m here to assist you."
+    },
+    {
+      "role": "user",
+      "content": "How many labs are there ?"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "fc_f4181453-f0ec-4677-8678-e5be3d931633",
+          "type": "function",
+          "function": {
+            "name": "search_knowledge_base",
+            "arguments": "{\"query\":\"number of labs on USAR GGSIPU campus labs count\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "fc_eb8739ba-5391-4aa9-8703-a07ca4526690",
+          "type": "function",
+          "function": {
+            "name": "search_knowledge_base",
+            "arguments": "{\"query\":\"how many laboratories are there at USAR GGSIPU campus\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": "The USAR (University School of Automation & Robotics) campus at GGSIPU has **five distinct laboratory facilities**:\n\n| Laboratory | Purpose / Highlights | Source |\n|------------|----------------------|--------|\n| **Central Computing Centre** | Core computing resources for the whole institute – servers, high‑speed networking, and shared workstations. | 【tech_docs.txt #0】 |\n| **Departmental Computing Lab – AI‑DS** | Dedicated to the B.Tech in Artificial Intelligence & Data Science program. | 【tech_docs.txt #0】 |\n| **Departmental Computing Lab – AI‑ML** | Dedicated to the B.Tech in Artificial Intelligence & Machine Learning program. | 【tech_docs.txt #0】 |\n| **Departmental Computing Lab – IIOT** | Supports the B.Tech in Industrial Internet of Things program. | 【tech_docs.txt #0】 |\n| **Departmental Computing Lab – AR** | Supports the B.Tech in Automation & Robotics program. | 【tech_docs.txt #0】 |\n| **AICTE IDEA Lab** | Innovation‑focused space equipped with 3‑D printers, laser cutters, CNC mills, and embedded‑systems kits for prototyping and research projects. | 【tech_docs.txt #3】 |\n\nIf you count the central computing centre separately, the campus hosts **six** labs (one central + four departmental + the AICTE IDEA Lab). However, the usual campus description groups the four departmental labs together under “advanced departmental computing laboratories,” so the commonly quoted figure is **five** major labs.\n\nLet me know if you need details about a specific lab (equipment, booking procedures, or access policies)."
+    }
+  ]
+}
