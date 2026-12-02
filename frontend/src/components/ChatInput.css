@@ -1,5 +1,17 @@
+.chat-input-wrapper {
+  display: flex;
+  flex-direction: column;
+}
+
+.mic-error-text {
+  color: rgb(220, 53, 69);
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
 .chat-input-container {
   display: flex;
+  align-items: center;
   margin-bottom: 20px;
   padding: 10px 0;
 }
@@ -17,6 +29,47 @@
   border-color: rgb(120, 120, 120);
 }
 
+.mic-btn {
+  background-color: rgb(242, 242, 242);
+  color: rgb(50, 50, 50);
+  border: 1px solid rgb(200, 200, 200);
+  padding: 11px 14px;
+  margin-left: 10px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+
+.mic-btn:hover:not(:disabled) {
+  background-color: rgb(228, 228, 228);
+}
+
+.mic-btn.recording {
+  background-color: rgb(220, 53, 69);
+  border-color: rgb(220, 53, 69);
+  color: white;
+  animation: mic-pulse 1.2s infinite ease-in-out;
+}
+
+.mic-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@keyframes mic-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.65;
+  }
+}
+
 .send-btn {
   background-color: rgb(25, 135, 84);
   color: white;
@@ -30,6 +83,11 @@
   transition: background-color 0.2s;
 }
 
-.send-btn:hover {
+.send-btn:hover:not(:disabled) {
   background-color: rgb(20, 108, 67);
+}
+
+.send-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }

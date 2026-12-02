@@ -1,3 +1,4 @@
+import base64
 import os
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,6 +10,7 @@ from pydantic import BaseModel
 
 # --- [NEW: Generator for real-time token streaming & chat session helpers] ---
 from simple_ai_assistant import (
+    client,
     generate_chat_stream,
     new_chat,
     resume_chat,
@@ -41,6 +43,23 @@ class MessageRequest(BaseModel):
 
 class ChatPathRequest(BaseModel):
     path: str
+
+
+class TranscribeRequest(BaseModel):
+    audio_base64: str
+    mime_type: str = "audio/webm"
+
+
+MIME_TO_EXT = {
+    "audio/webm": ".webm",
+    "audio/ogg": ".ogg",
+    "audio/mp4": ".m4a",
+    "audio/m4a": ".m4a",
+    "audio/mpeg": ".mp3",
+    "audio/mp3": ".mp3",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+}
 
 
 def _is_known_chat_path(path: str) -> bool:
@@ -115,3 +134,31 @@ def delete_chat_endpoint(req: ChatPathRequest):
         "current_path": get_current_chat_path(),
         "messages": get_messages_for_api(),
     }
+
+
+@app.post("/api/transcribe")
+def transcribe_endpoint(req: TranscribeRequest):
+    raw_b64 = req.audio_base64.strip()
+    if "," in raw_b64:
+        raw_b64 = raw_b64.split(",", 1)[1]
+
+    try:
+        audio_bytes = base64.b64decode(raw_b64)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 audio data")
+
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="Empty audio recording")
+
+    base_mime = req.mime_type.split(";", 1)[0].strip().lower()
+    ext = MIME_TO_EXT.get(base_mime, ".webm")
+    whisper_model = os.getenv("WHISPER_MODEL", "whisper-large-v3-turbo")
+
+    try:
+        transcript = client.audio.transcriptions.create(
+            model=whisper_model,
+            file=(f"recording{ext}", audio_bytes, base_mime or "audio/webm"),
+        )
+        return {"text": (getattr(transcript, "text", "") or "").strip()}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Transcription failed: {e}")
