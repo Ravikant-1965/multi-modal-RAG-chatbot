@@ -14,36 +14,66 @@ function blobToBase64(blob) {
   })
 }
 
+function getSupportedRecorderMimeType() {
+  if (typeof MediaRecorder === 'undefined') return ''
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+    'audio/ogg',
+  ]
+  return candidates.find((type) => MediaRecorder.isTypeSupported?.(type)) || ''
+}
+
 export function ChatInput({ setChatMessages, isLoading, setIsLoading, onMessageComplete }){
     const [inputText, setInputText] = useState('');
     const [isRecording, setIsRecording] = useState(false);
     const [isTranscribing, setIsTranscribing] = useState(false);
     const [micError, setMicError] = useState('');
 
+    const recognitionRef = useRef(null);
+    const baseTextRef = useRef('');
+    const hasSpeechResultRef = useRef(false);
+    const switchingToWhisperRef = useRef(false);
+
     const mediaRecorderRef = useRef(null);
     const audioChunksRef = useRef([]);
     const streamRef = useRef(null);
 
-    useEffect(() => {
-      return () => {
-        if (streamRef.current) {
-          streamRef.current.getTracks().forEach(track => track.stop());
+    const stopAllMic = () => {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.onresult = null;
+          recognitionRef.current.onerror = null;
+          recognitionRef.current.onend = null;
+          recognitionRef.current.stop();
+        } catch {
+          // ignore if already stopped
         }
-      };
+        recognitionRef.current = null;
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore if already stopped
+        }
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach(track => track.stop());
+        streamRef.current = null;
+      }
+    };
+
+    useEffect(() => {
+      return () => stopAllMic();
     }, []);
 
-    async function toggleMic() {
-      if (isLoading || isTranscribing) return;
-      setMicError('');
-
-      if (isRecording) {
-        mediaRecorderRef.current?.stop();
-        setIsRecording(false);
-        return;
-      }
-
+    async function startWhisperRecorder() {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-        setMicError('Audio recording is not supported in this browser.');
+        setMicError('Microphone recording is not supported in this browser.');
+        setIsRecording(false);
         return;
       }
 
@@ -52,7 +82,10 @@ export function ChatInput({ setChatMessages, isLoading, setIsLoading, onMessageC
         streamRef.current = stream;
         audioChunksRef.current = [];
 
-        const recorder = new MediaRecorder(stream);
+        const preferredMime = getSupportedRecorderMimeType();
+        const recorder = preferredMime
+          ? new MediaRecorder(stream, { mimeType: preferredMime })
+          : new MediaRecorder(stream);
         mediaRecorderRef.current = recorder;
 
         recorder.ondataavailable = (event) => {
@@ -64,8 +97,9 @@ export function ChatInput({ setChatMessages, isLoading, setIsLoading, onMessageC
         recorder.onstop = async () => {
           stream.getTracks().forEach(track => track.stop());
           streamRef.current = null;
+          mediaRecorderRef.current = null;
 
-          const mimeType = recorder.mimeType || 'audio/webm';
+          const mimeType = recorder.mimeType || preferredMime || 'audio/webm';
           const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
           if (audioBlob.size === 0) return;
 
@@ -79,7 +113,8 @@ export function ChatInput({ setChatMessages, isLoading, setIsLoading, onMessageC
             });
 
             if (!res.ok) {
-              throw new Error(`Transcription failed (HTTP ${res.status})`);
+              const errData = await res.json().catch(() => ({}));
+              throw new Error(errData.detail || `Server returned HTTP ${res.status}`);
             }
 
             const data = await res.json();
@@ -89,23 +124,125 @@ export function ChatInput({ setChatMessages, isLoading, setIsLoading, onMessageC
             }
           } catch (error) {
             console.error('Speech-to-text error:', error);
-            setMicError('Unable to transcribe voice. Check microphone or backend connection.');
+            setMicError(`Voice error: ${error.message}`);
           } finally {
             setIsTranscribing(false);
           }
         };
 
-        recorder.start();
+        recorder.start(250);
         setIsRecording(true);
       } catch (error) {
         console.error('Microphone access error:', error);
-        setMicError('Microphone access was denied.');
+        setMicError('Microphone permission denied or no microphone found.');
+        setIsRecording(false);
+      }
+    }
+
+    function startLiveSpeechRecognition() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        return false;
+      }
+
+      const recognition = new SpeechRecognition();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'en-IN';
+
+      baseTextRef.current = inputText;
+      hasSpeechResultRef.current = false;
+      switchingToWhisperRef.current = false;
+      recognitionRef.current = recognition;
+
+      recognition.onresult = (event) => {
+        hasSpeechResultRef.current = true;
+        let spoken = '';
+        for (let i = 0; i < event.results.length; i++) {
+          spoken += event.results[i][0].transcript;
+        }
+        const cleaned = spoken.trim();
+        const prefix = baseTextRef.current.trim();
+        setInputText(prefix && cleaned ? `${prefix} ${cleaned}` : (prefix || cleaned));
+      };
+
+      recognition.onerror = (event) => {
+        if (event.error === 'aborted') return;
+
+        // If browser SpeechRecognition is blocked (e.g., Brave/offline), seamlessly switch to Groq Whisper
+        if ((event.error === 'network' || event.error === 'service-not-allowed') && !hasSpeechResultRef.current) {
+          switchingToWhisperRef.current = true;
+          try {
+            recognition.stop();
+          } catch {
+            // ignore
+          }
+          recognitionRef.current = null;
+          startWhisperRecorder();
+          return;
+        }
+
+        if (event.error === 'not-allowed' || event.error === 'audio-capture') {
+          setMicError('Microphone permission denied or no microphone found.');
+        } else if (event.error !== 'no-speech') {
+          setMicError(`Voice input error: ${event.error}`);
+        }
+        setIsRecording(false);
+        recognitionRef.current = null;
+      };
+
+      recognition.onend = () => {
+        recognitionRef.current = null;
+        if (!switchingToWhisperRef.current) {
+          setIsRecording(false);
+        }
+      };
+
+      try {
+        recognition.start();
+        setIsRecording(true);
+        return true;
+      } catch {
+        recognitionRef.current = null;
+        return false;
+      }
+    }
+
+    async function toggleMic() {
+      if (isLoading || isTranscribing) return;
+      setMicError('');
+
+      if (isRecording) {
+        setIsRecording(false);
+        if (recognitionRef.current) {
+          try {
+            recognitionRef.current.stop();
+          } catch {
+            // ignore
+          }
+          recognitionRef.current = null;
+        }
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+        return;
+      }
+
+      // Prefer live streaming dictation (GPT-style); fall back to Groq Whisper if unsupported
+      const startedLive = startLiveSpeechRecognition();
+      if (!startedLive) {
+        await startWhisperRecorder();
       }
     }
 
     // Stream response from FastAPI backend in real-time token-by-token
     async function sendMessage(){
-      if (!inputText.trim() || isLoading || isRecording || isTranscribing) return;
+      if (!inputText.trim() || isLoading || isTranscribing) return;
+
+      if (isRecording) {
+        stopAllMic();
+        setIsRecording(false);
+      }
 
       const userText = inputText;
       setInputText('');  // after entering replace it with an empty string immediately
@@ -184,13 +321,13 @@ export function ChatInput({ setChatMessages, isLoading, setIsLoading, onMessageC
 
     let inputPlaceholder = "Send a message to the Chatbot";
     if (isLoading) inputPlaceholder = "AI is thinking...";
-    else if (isRecording) inputPlaceholder = "Listening... click mic again to stop";
+    else if (isRecording) inputPlaceholder = "Listening live... speak now";
     else if (isTranscribing) inputPlaceholder = "Transcribing voice...";
 
     return (
         <div className="chat-input-wrapper">
           {micError && <div className="mic-error-text">{micError}</div>}
-          <div className="chat-input-container"> {/* Used div instead of fragment because of CSS container to use flexbox */}
+          <div className="chat-input-container">
             <input
                 placeholder={inputPlaceholder}
                 size="30"
@@ -198,7 +335,7 @@ export function ChatInput({ setChatMessages, isLoading, setIsLoading, onMessageC
                 onChange={e => setInputText(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') sendMessage(); }}
                 value={inputText}
-                className="chat-input"
+                className={`chat-input ${isRecording ? 'listening' : ''}`}
             />
 
             <button
@@ -206,8 +343,8 @@ export function ChatInput({ setChatMessages, isLoading, setIsLoading, onMessageC
               onClick={toggleMic}
               disabled={isLoading || isTranscribing}
               className={`mic-btn ${isRecording ? 'recording' : ''}`}
-              title={isRecording ? 'Stop recording' : 'Speak a message'}
-              aria-label={isRecording ? 'Stop recording' : 'Start voice input'}
+              title={isRecording ? 'Stop listening' : 'Speak a message'}
+              aria-label={isRecording ? 'Stop listening' : 'Start voice input'}
             >
               {isTranscribing ? (
                 '...'
@@ -227,7 +364,7 @@ export function ChatInput({ setChatMessages, isLoading, setIsLoading, onMessageC
 
             <button
               onClick={sendMessage}
-              disabled={isLoading || isRecording || isTranscribing}
+              disabled={isLoading || isTranscribing || !inputText.trim()}
               className="send-btn"
             >
               {isLoading ? "..." : "Send"}

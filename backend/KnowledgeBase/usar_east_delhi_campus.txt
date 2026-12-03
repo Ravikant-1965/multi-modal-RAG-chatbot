@@ -1,0 +1,20 @@
+UNIVERSITY SCHOOL OF AUTOMATION AND ROBOTICS (USAR) - GGSIPU EAST DELHI CAMPUS
+
+About USAR (Surajmal Vihar, East Delhi - 110032):
+The University School of Automation and Robotics (USAR) is a constituent school of Guru Gobind Singh Indraprastha University (GGSIPU), located at the modern East Delhi Campus in Surajmal Vihar, Delhi-110032. USAR was established to align engineering education with Fourth Industrial Revolution (Industry 4.0) technologies, focusing on automation, robotics, artificial intelligence, data science, and industrial IoT.
+
+Programs Offered at USAR:
+USAR primarily offers 5-year integrated B.Tech + M.Tech (Dual Degree) engineering programs, along with specialized postgraduate tracks (such as PG Diploma programs in Cyber Security & Blockchain Technology). Admissions to the B.Tech + M.Tech Dual Degree programs are conducted through JEE Main Paper 1 scores and GGSIPU centralized online counseling:
+1. B.Tech + M.Tech in Automation & Robotics (AR)
+2. B.Tech + M.Tech in Artificial Intelligence & Machine Learning (AIML)
+3. B.Tech + M.Tech in Artificial Intelligence & Data Science (AIDS)
+4. B.Tech + M.Tech in Industrial Internet of Things (IIoT)
+The East Delhi Campus also hosts the University School of Design and Innovation (USDI).
+
+Campus Infrastructure & Student Facilities at USAR East Delhi Campus:
+- Smart Classrooms & Lecture Halls: Fully air-conditioned, spacious classrooms equipped with audio-visual teaching aids, digital boards, and high-speed campus Wi-Fi.
+- Specialized Laboratories: Dedicated laboratories for robotics, automation setups, PLC/SCADA systems, AI and high-performance computing, data analytics, and IoT hardware testing, emphasizing hands-on project execution.
+- University Information Resource Centre (Library): Stocked with engineering textbooks, reference volumes, national and international journals, and e-resources covering AI, computing, and robotics.
+- Hostel Facilities: Separate on-campus residential hostels for boys and girls (subject to availability and university allocation rules).
+- Sports & Recreation: Indoor sports facilities (such as badminton courts) and multipurpose open grounds for outdoor sports and student activities.
+- Cafeteria, Clubs & Societies: Hygienic cafeteria and student common areas, along with active technical societies, coding clubs, cultural groups, NSS, and NCC cells hosting hackathons and campus events.

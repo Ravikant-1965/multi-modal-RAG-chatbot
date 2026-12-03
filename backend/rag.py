@@ -1,6 +1,10 @@
+import csv
 import json
 import os
+import re
+import time
 
+import pymupdf
 import requests
 from openai import OpenAI
 from dotenv import load_dotenv
@@ -57,24 +61,73 @@ def _embed_huggingface(text):
     return data
 
 
+def _gemini_model_name():
+    model = EMBED_MODEL_NAME
+    if not model or model.startswith("nomic-ai/"):
+        return "gemini-embedding-001"
+    return model
+
+
+def _gemini_retry_delay(response, attempt):
+    retry_after = response.headers.get("Retry-After")
+    if retry_after:
+        try:
+            return max(1.0, float(retry_after))
+        except ValueError:
+            pass
+    match = re.search(r'"retryDelay"\s*:\s*"([0-9.]+)s"', response.text or "")
+    if match:
+        return max(1.0, float(match.group(1)) + 1.0)
+    return min(65.0, 5.0 * (2 ** attempt))
+
+
+def _post_gemini_with_retry(url, api_key, payload, timeout=60):
+    for attempt in range(7):
+        response = requests.post(url, params={"key": api_key}, json=payload, timeout=timeout)
+        if response.status_code == 429 and attempt < 6:
+            delay = _gemini_retry_delay(response, attempt)
+            print(f"Gemini API rate-limited (429). Retrying in {delay:.1f}s...", flush=True)
+            time.sleep(delay)
+            continue
+        response.raise_for_status()
+        return response.json()
+    raise RuntimeError("Gemini embedding request exceeded retry attempts.")
+
+
 def _embed_gemini(text):
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not set for Gemini embeddings.")
 
-    model = EMBED_MODEL_NAME
-    if not model or model.startswith("nomic-ai/"):
-        model = "gemini-embedding-001"
-
+    model = _gemini_model_name()
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:embedContent"
-    response = requests.post(
+    data = _post_gemini_with_retry(
         url,
-        params={"key": api_key},
-        json={"content": {"parts": [{"text": text}]}},
+        api_key,
+        {"content": {"parts": [{"text": text}]}},
         timeout=30,
     )
-    response.raise_for_status()
-    return response.json()["embedding"]["values"]
+    return data["embedding"]["values"]
+
+
+def _embed_gemini_batch(texts):
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not set for Gemini embeddings.")
+
+    model = _gemini_model_name()
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:batchEmbedContents"
+    payload = {
+        "requests": [
+            {
+                "model": f"models/{model}",
+                "content": {"parts": [{"text": t}]},
+            }
+            for t in texts
+        ]
+    }
+    data = _post_gemini_with_retry(url, api_key, payload, timeout=60)
+    return [item["values"] for item in data["embeddings"]]
 
 
 def _embed_openai(text):
@@ -112,61 +165,144 @@ def get_embedding(text):
         )
     return embed_fn(text)
 
-# ---[Previous]--- Before integrating ChromaDB
-#Get the cosine similarity between two vectors
-# def cosine_similarity(A, B):
-#     dot_prod = numpy.dot(A, B)
-#     norm_a = numpy.linalg.norm(A)
-#     norm_b = numpy.linalg.norm(B)
-#     return dot_prod / (norm_a * norm_b)
 
-#Load the documents
+def get_embeddings_batch(texts):
+    """Fetch embeddings for a batch of texts, using batch API when supported."""
+    if not texts:
+        return []
+    provider = _resolve_embed_provider()
+    if provider == "gemini":
+        return _embed_gemini_batch(texts)
+    return [get_embedding(t) for t in texts]
+
+
+def _load_text_file(path):
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        return f.read()
+
+
+def _load_pdf_file(path):
+    doc = pymupdf.open(path)
+    pages = []
+    for i, page in enumerate(doc):
+        txt = page.get_text("text").strip()
+        if txt:
+            pages.append(f"[Page {i + 1}]\n{txt}")
+    doc.close()
+    return "\n\n".join(pages)
+
+
+def _load_csv_file(path):
+    with open(path, "r", encoding="utf-8", errors="ignore", newline="") as f:
+        reader = csv.DictReader(f)
+        rows = []
+        for row in reader:
+            parts = [f"{k}: {v.strip()}" for k, v in row.items() if k and v and v.strip()]
+            if parts:
+                rows.append(" | ".join(parts))
+
+    # Group rows into clean multi-row blocks so tabular records stay searchable
+    blocks = []
+    for i in range(0, len(rows), 8):
+        blocks.append("\n".join(rows[i : i + 8]))
+    return "\n\n".join(blocks)
+
+
+_DOCUMENT_LOADERS = {
+    ".txt": _load_text_file,
+    ".md": _load_text_file,
+    ".pdf": _load_pdf_file,
+    ".csv": _load_csv_file,
+}
+
+
+# Load all supported documents (.txt, .md, .pdf, .csv) from KnowledgeBase
 def load_documents(folder=KB_FOLDER):
     documents = []
-    
+    if not folder or not os.path.exists(folder):
+        return documents
+
     for filename in sorted(os.listdir(folder)):
-        if not filename.endswith(".txt"):
+        ext = os.path.splitext(filename)[1].lower()
+        loader = _DOCUMENT_LOADERS.get(ext)
+        if not loader:
             continue
 
         path = os.path.join(folder, filename)
-        with open(path, "r", encoding="utf-8") as f:
-            documents.append(
-                {
-                    "source": filename,
-                    "text":f.read(),
-                }
-            )
-        
+        text = loader(path).strip()
+        if not text:
+            print(f"RAG Loader: Skipped empty/image-only file '{filename}' (using companion OCR if present).")
+            continue
+
+        documents.append({
+            "source": filename,
+            "text": text,
+        })
+
     return documents
 
-#Add embeddings in the chunks
+
+# Add embeddings in the chunks
 def add_embeddings(chunks):
     for chunk in chunks:
         vector = get_embedding(chunk["text"])
         chunk["vector"] = vector
-    
+
     return chunks
-    
-# Takes one file and create multiple chunks from it. One Section = One Chunk
+
+
+def _split_long_text(text, max_chars=900, overlap=120):
+    """Recursively split oversized text blocks while preserving natural boundaries."""
+    if len(text) <= max_chars:
+        return [text]
+
+    pieces = []
+    start = 0
+    length = len(text)
+    while start < length:
+        end = min(start + max_chars, length)
+        if end < length:
+            # Prefer breaking on newline, sentence end, or space
+            split_at = -1
+            for sep in ("\n", ". ", " "):
+                pos = text.rfind(sep, start + max_chars // 2, end)
+                if pos != -1:
+                    split_at = pos + len(sep)
+                    break
+            if split_at != -1:
+                end = split_at
+
+        piece = text[start:end].strip()
+        if piece:
+            pieces.append(piece)
+        if end >= length:
+            break
+        start = max(end - overlap, start + 1)
+
+    return pieces
+
+
+# Takes one file and creates multiple chunks using paragraph + recursive splitting
 def chunk_document(document):
     chunks = []
-
     chunk_id = 0
+
     for part in document["text"].split("\n\n"):
         part = part.strip()
-        if part:
-            chunks.append(
-                {
-                    "source": document["source"],
-                    "chunk_id": chunk_id,
-                    "text": part,
-                }
-            )
+        if not part:
+            continue
+        for sub in _split_long_text(part):
+            chunks.append({
+                "source": document["source"],
+                "chunk_id": chunk_id,
+                "text": sub,
+            })
             chunk_id += 1
-    
+
     return chunks
 
-#loads the knowledge base and create chunks from each document
+
+# loads the knowledge base and creates chunks from each document
 def create_chunks():
     documents = load_documents()
     chunks = []
@@ -195,44 +331,44 @@ def index_documents(force_reindex=False):
             _reset_collection()
             print("ChromaDB: Reset collection for re-indexing.")
 
-        chunks = create_chunks()  # Uses your existing chunking logic
-        
-        ids = []
-        documents = []
-        embeddings = []
-        metadatas = []
+        chunks = create_chunks()
+        if not chunks:
+            print("ChromaDB: No chunks found to index.")
+            return
 
-        for chunk in chunks:
-            chunk_id = f"{chunk['source']}#{chunk['chunk_id']}"
-            vector = get_embedding(chunk["text"])
+        batch_size = 50
+        total_indexed = 0
+        for start in range(0, len(chunks), batch_size):
+            if start > 0:
+                time.sleep(1.5)
+            batch = chunks[start : start + batch_size]
+            texts = [c["text"] for c in batch]
+            embeddings = get_embeddings_batch(texts)
+            ids = [f"{c['source']}#{c['chunk_id']}" for c in batch]
+            metadatas = [{"source": c["source"], "chunk_id": c["chunk_id"]} for c in batch]
 
-            ids.append(chunk_id)
-            documents.append(chunk["text"])
-            embeddings.append(vector)
-            metadatas.append({
-                "source": chunk["source"],
-                "chunk_id": chunk["chunk_id"]
-            })
+            try:
+                collection.upsert(
+                    ids=ids,
+                    documents=texts,
+                    embeddings=embeddings,
+                    metadatas=metadatas,
+                )
+            except Exception as e:
+                if "dimension" not in str(e).lower():
+                    raise
+                _reset_collection()
+                collection.upsert(
+                    ids=ids,
+                    documents=texts,
+                    embeddings=embeddings,
+                    metadatas=metadatas,
+                )
 
-        try:
-            collection.upsert(
-                ids=ids,
-                documents=documents,
-                embeddings=embeddings,
-                metadatas=metadatas
-            )
-        except Exception as e:
-            if "dimension" not in str(e).lower():
-                raise
-            # Recreate collection if an older embedding dimension was persisted on disk
-            _reset_collection()
-            collection.upsert(
-                ids=ids,
-                documents=documents,
-                embeddings=embeddings,
-                metadatas=metadatas
-            )
-        print(f"ChromaDB: Indexed {len(ids)} chunks into persistent storage.")
+            total_indexed += len(batch)
+            print(f"ChromaDB: Indexed {total_indexed}/{len(chunks)} chunks...", flush=True)
+
+        print(f"ChromaDB: Indexed {total_indexed} chunks into persistent storage.")
     else:
         print(f"ChromaDB: Loaded {collection.count()} existing chunks from disk.")
 # ---[Previous]--- Before integrating ChromaDB
